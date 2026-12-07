@@ -139,6 +139,74 @@ describe('verified signup attribution acceptance', () => {
     expect(window.sessionStorage.getItem('prompt-runner.analytics.signup-intent')).toBeNull();
   });
 
+  it('replaces a prior ordinary marker for a fresh login but preserves approved retry and direct handoff', async () => {
+    const analytics = tag();
+    let now = NOW;
+    const attribution = createSignupAttribution({ analytics, now: () => now });
+    attribution.prewarm();
+    await vi.waitFor(() => expect(analytics.getSessionId).toHaveBeenCalledOnce());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const prior = JSON.stringify({
+      generation: 'prior-unclaimed',
+      startedAt: NOW,
+      clientId: 'client-1',
+      sessionId: 'session-1',
+      flow: 'ordinary',
+    });
+    window.sessionStorage.setItem('prompt-runner.analytics.signup-intent', prior);
+
+    now += 1_000;
+    attribution.beginLogin();
+    const fresh = window.sessionStorage.getItem('prompt-runner.analytics.signup-intent');
+    expect(fresh).not.toBe(prior);
+    expect(JSON.parse(fresh ?? '{}')).toMatchObject({ startedAt: NOW + 1_000, flow: 'ordinary' });
+
+    now += 1_000;
+    attribution.beginLogin(true);
+    expect(window.sessionStorage.getItem('prompt-runner.analytics.signup-intent')).toBe(fresh);
+
+    now += 1_000;
+    attribution.begin('direct');
+    const direct = window.sessionStorage.getItem('prompt-runner.analytics.signup-intent');
+    expect(JSON.parse(direct ?? '{}')).toMatchObject({ startedAt: NOW + 3_000, flow: 'direct' });
+    attribution.armDirectHandoff();
+    attribution.beginLogin();
+    expect(window.sessionStorage.getItem('prompt-runner.analytics.signup-intent')).toBe(direct);
+    attribution.beginLogin(true);
+    expect(window.sessionStorage.getItem('prompt-runner.analytics.signup-intent')).toBe(direct);
+
+    const reloaded = createSignupAttribution({ analytics, now: () => now });
+    reloaded.prewarm();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    now += 1_000;
+    reloaded.beginLogin();
+    expect(
+      JSON.parse(window.sessionStorage.getItem('prompt-runner.analytics.signup-intent') ?? '{}'),
+    ).toMatchObject({ startedAt: NOW + 4_000, flow: 'ordinary' });
+
+    window.sessionStorage.setItem(
+      'prompt-runner.analytics.signup-intent',
+      JSON.stringify({
+        generation: 'stale-no-context',
+        startedAt: NOW,
+        clientId: 'client-1',
+        sessionId: 'session-1',
+        flow: 'ordinary',
+      }),
+    );
+    const unavailable = createSignupAttribution({
+      analytics: {
+        getClientId: vi.fn().mockResolvedValue(null),
+        getSessionId: vi.fn().mockResolvedValue(null),
+        signUp: vi.fn(),
+      },
+      now: () => now,
+    });
+    unavailable.beginLogin();
+    expect(window.sessionStorage.getItem('prompt-runner.analytics.signup-intent')).toBeNull();
+  });
+
   it('does not emit sign_up when the authenticated account is not a new signup', async () => {
     const analytics = tag();
     const fetchImpl = vi
@@ -153,7 +221,7 @@ describe('verified signup attribution acceptance', () => {
     attribution.prewarm();
     await vi.waitFor(() => expect(analytics.getSessionId).toHaveBeenCalledOnce());
     await new Promise((resolve) => setTimeout(resolve, 0));
-    attribution.begin();
+    attribution.beginLogin(true);
 
     await attribution.claim({ accessToken: 'existing-account' });
 
@@ -252,7 +320,7 @@ describe('verified signup attribution acceptance', () => {
     const claim = attribution.claim({ accessToken: 'deferred-token' });
     await vi.waitFor(() => expect(analytics.getClientId).toHaveBeenCalledTimes(2));
 
-    attribution.begin();
+    attribution.beginLogin(true);
     expect(window.sessionStorage.getItem('prompt-runner.analytics.signup-intent')).toBe(before);
     resolveClient('client-1');
     resolveSession('session-1');
@@ -260,5 +328,11 @@ describe('verified signup attribution acceptance', () => {
 
     expect(fetchImpl).not.toHaveBeenCalled();
     expect(analytics.signUp).not.toHaveBeenCalled();
+
+    (analytics.getClientId as ReturnType<typeof vi.fn>).mockResolvedValue('client-1');
+    (analytics.getSessionId as ReturnType<typeof vi.fn>).mockResolvedValue('session-1');
+    await attribution.claim({ accessToken: 'retry-token' });
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(analytics.signUp).toHaveBeenCalledOnce();
   });
 });

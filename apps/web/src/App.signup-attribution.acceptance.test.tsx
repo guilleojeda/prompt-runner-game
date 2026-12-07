@@ -98,10 +98,11 @@ describe('managed auth signup bridge', () => {
       }),
       resend: vi.fn().mockResolvedValue(undefined),
     };
+    const authClient = auth();
 
     render(
       <App
-        authClient={auth()}
+        authClient={authClient}
         confirmationClient={confirmationClient}
         signupAttribution={attribution}
       />,
@@ -116,7 +117,11 @@ describe('managed auth signup bridge', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar email' }));
 
     await screen.findByText('Email confirmado. Ahora ingresá para continuar.');
-    expect(window.sessionStorage.getItem(SIGNUP_INTENT_STORAGE_KEY)).not.toBeNull();
+    const handoffMarker = window.sessionStorage.getItem(SIGNUP_INTENT_STORAGE_KEY);
+    expect(handoffMarker).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar o crear una cuenta' }));
+    await waitFor(() => expect(authClient.beginLogin).toHaveBeenCalledOnce());
+    expect(window.sessionStorage.getItem(SIGNUP_INTENT_STORAGE_KEY)).toBe(handoffMarker);
   });
 
   it('claims only a successful managed callback and does not block its authenticated render', async () => {

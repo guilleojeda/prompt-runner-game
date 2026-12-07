@@ -19,7 +19,11 @@ import {
   ConfirmationFailure,
   type PendingConfirmationClient,
 } from './pending-confirmation.js';
-import { createSignupAttribution, type SignupAttribution } from './signup-attribution.js';
+import {
+  createSignupAttribution,
+  type SignupAttribution,
+  type SignupIntentMode,
+} from './signup-attribution.js';
 import { startPublicAnalytics } from './analytics.js';
 
 type AppPhase =
@@ -92,9 +96,20 @@ function prewarmSignupAttribution(ref: { current: SignupAttribution | null }): v
   }
 }
 
-function beginSignupAttribution(ref: { current: SignupAttribution | null }): void {
+function beginSignupAttribution(
+  ref: { current: SignupAttribution | null },
+  mode: SignupIntentMode = 'fresh',
+): void {
   try {
-    ref.current?.begin();
+    ref.current?.begin(mode);
+  } catch {
+    // Analytics is an optional attribution aid. Never make auth depend on it.
+  }
+}
+
+function armDirectSignupHandoff(ref: { current: SignupAttribution | null }): void {
+  try {
+    ref.current?.armDirectHandoff();
   } catch {
     // Analytics is an optional attribution aid. Never make auth depend on it.
   }
@@ -772,7 +787,7 @@ export function App({
     return () => window.clearTimeout(timer);
   }, [applySessionState, phase, session?.identity.sub, session?.user.expires_at]);
 
-  const startLogin = async (): Promise<void> => {
+  const startLogin = async (retry = false): Promise<void> => {
     const client = clientRef.current;
     if (!client) {
       setError('La configuración de acceso todavía no está lista.');
@@ -780,7 +795,11 @@ export function App({
       setPhase('error');
       return;
     }
-    beginSignupAttribution(signupAttributionRef);
+    try {
+      signupAttributionRef.current?.beginLogin(retry);
+    } catch {
+      // Analytics is an optional attribution aid. Never make auth depend on it.
+    }
     const loginContext = ++sessionEndRef.current;
     setRenewing(false);
     setError(null);
@@ -812,7 +831,7 @@ export function App({
       return;
     }
     setLoginDiscardPrompt(false);
-    await startLogin();
+    await startLogin(phase === 'error' && retryAction === 'login');
   };
 
   const discardAndBeginLogin = (): void => {
@@ -858,8 +877,9 @@ export function App({
     try {
       // Capture the anonymous origin before ConfirmSignUp reaches Cognito. A successful
       // confirmation is followed by managed login; transient code/network failures retain it.
-      beginSignupAttribution(signupAttributionRef);
+      beginSignupAttribution(signupAttributionRef, 'direct');
       await client.confirm(email, code);
+      armDirectSignupHandoff(signupAttributionRef);
       setConfirmationMessage('Email confirmado. Ahora ingresá para continuar.');
       setPhase('visitor');
     } catch (confirmationFailure) {
