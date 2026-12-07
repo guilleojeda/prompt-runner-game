@@ -18,6 +18,8 @@ jobs:
     name: Verify build and infrastructure
     runs-on: ubuntu-24.04
     env:
+      AWS_REGION: us-east-1
+      AWS_DEFAULT_REGION: us-east-1
       BUILD_REVISION: ${{ github.sha }}
       VITE_BUILD_REVISION: ${{ github.sha }}
       MONITORING_BASIC_AUTH_SHA256: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.MONITORING_BASIC_AUTH_SHA256 || '' }}
