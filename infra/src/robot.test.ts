@@ -2,7 +2,12 @@ import * as cdk from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
 import { createAuthenticationResources } from './auth.js';
-import { createRobotResources, DRAFT_LOG_GROUP_NAME } from './robot.js';
+import {
+  createRobotResources,
+  DRAFT_LOG_GROUP_NAME,
+  SIGNUP_TRIGGER_LAMBDA_NAME,
+  SIGNUP_TRIGGER_LOG_GROUP_NAME,
+} from './robot.js';
 
 const privateLimits = {
   savedRobots: 'saved-robots-parameter',
@@ -75,6 +80,59 @@ describe('robot infrastructure', { timeout: 15_000 }, () => {
     });
   });
 
+  it('attaches a least-privilege Cognito marker trigger without a pool/client cycle', () => {
+    const template = synthesizeRobotResources();
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: SIGNUP_TRIGGER_LAMBDA_NAME,
+      Timeout: 5,
+      Environment: { Variables: { DRAFT_TABLE_NAME: Match.anyValue() } },
+    });
+    template.hasResourceProperties('AWS::Logs::LogGroup', {
+      LogGroupName: SIGNUP_TRIGGER_LOG_GROUP_NAME,
+      RetentionInDays: 30,
+    });
+    const pools = Object.values(template.findResources('AWS::Cognito::UserPool'));
+    expect(pools).toHaveLength(1);
+    expect(pools[0].Properties.LambdaConfig.PostConfirmation).toEqual({
+      'Fn::GetAtt': [expect.any(String), 'Arn'],
+    });
+    template.hasResourceProperties('AWS::Lambda::Permission', {
+      Action: 'lambda:InvokeFunction',
+      Principal: 'cognito-idp.amazonaws.com',
+    });
+    const permission = Object.values(template.findResources('AWS::Lambda::Permission')).find(
+      (resource) => resource.Properties.Principal === 'cognito-idp.amazonaws.com',
+    );
+    expect(JSON.stringify(permission?.Properties.SourceArn)).toContain('4LuUPZZFf');
+    expect(JSON.stringify(permission?.Properties.SourceArn)).not.toContain('UserPool');
+    const resources = template.toJSON().Resources as Record<
+      string,
+      { Type?: string; DependsOn?: string | string[] }
+    >;
+    const permissionLogicalId = Object.entries(resources).find(
+      ([, resource]) => resource.Type === 'AWS::Lambda::Permission',
+    )?.[0];
+    const poolLogicalId = Object.entries(resources).find(
+      ([, resource]) => resource.Type === 'AWS::Cognito::UserPool',
+    )?.[0];
+    const poolDependencies = poolLogicalId ? resources[poolLogicalId]?.DependsOn : undefined;
+    expect(Array.isArray(poolDependencies) ? poolDependencies : [poolDependencies]).toContain(
+      permissionLogicalId,
+    );
+    const roles = Object.values(template.findResources('AWS::IAM::Policy'));
+    const markerPolicy = roles.find((resource) =>
+      resource.Properties.PolicyDocument.Statement.some(
+        (statement: { Sid?: string }) => statement.Sid === 'WriteSignupMarker',
+      ),
+    );
+    expect(markerPolicy).toBeDefined();
+    const markerStatement = markerPolicy?.Properties.PolicyDocument.Statement.find(
+      (statement: { Sid?: string }) => statement.Sid === 'WriteSignupMarker',
+    );
+    expect(markerStatement?.Action).toEqual('dynamodb:PutItem');
+    expect(JSON.stringify(markerStatement)).not.toContain('DeleteItem');
+  });
+
   it('sets stage throttles and stricter write overrides while keeping cancellation independent', () => {
     const template = synthesizeRobotResources();
     const stages = Object.values(template.findResources('AWS::ApiGatewayV2::Stage'));
@@ -106,6 +164,10 @@ describe('robot infrastructure', { timeout: 15_000 }, () => {
         'POST /attempts/{attemptId}/cancel': {
           ThrottlingRateLimit: privateLimits.apiThrottle.cancelRate,
           ThrottlingBurstLimit: privateLimits.apiThrottle.cancelBurst,
+        },
+        'POST /analytics/signup-claim': {
+          ThrottlingRateLimit: privateLimits.apiThrottle.writeRate,
+          ThrottlingBurstLimit: privateLimits.apiThrottle.writeBurst,
         },
       },
     });

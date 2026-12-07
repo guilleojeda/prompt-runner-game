@@ -1,3 +1,5 @@
+import type { SignupAnalyticsTag } from './signup-attribution.js';
+
 export const PUBLIC_MEASUREMENT_ID = 'G-M21388WDVP';
 
 const PRODUCTION_ORIGIN = 'https://robotrunner.guilleojeda.com';
@@ -187,6 +189,81 @@ const contentLanguage = (): 'es' | 'en' | 'unknown' => {
 
 const analyticsDisabled = (win: AnalyticsWindow): boolean =>
   win[`ga-disable-${PUBLIC_MEASUREMENT_ID}`] === true || navigator.doNotTrack === '1';
+
+const TAG_GET_TIMEOUT_MS = 500;
+
+export function publicAnalyticsReady(): boolean {
+  try {
+    const current = new URL(window.location.href);
+    return (
+      isProductionPage(current) &&
+      !isCallbackUrl(current) &&
+      document.getElementById(TAG_SCRIPT_ID) !== null &&
+      !analyticsDisabled(analyticsWindow())
+    );
+  } catch {
+    return false;
+  }
+}
+
+const normalizedTagValue = (field: 'client_id' | 'session_id', value: unknown): string | null => {
+  if (field === 'session_id') {
+    if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) {
+      return String(value);
+    }
+    if (
+      typeof value === 'string' &&
+      value.trim().length <= 256 &&
+      /^[1-9]\d*$/u.test(value.trim())
+    ) {
+      return value.trim();
+    }
+    return null;
+  }
+  return typeof value === 'string' && value.length > 0 && value.length <= 256 ? value : null;
+};
+
+const publicTagGetter = (field: 'client_id' | 'session_id'): Promise<string | null> => {
+  const win = analyticsWindow();
+  if (!publicAnalyticsReady() || !win.gtag) return Promise.resolve(null);
+  const gtag = win.gtag;
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value: unknown): void => {
+      if (settled) return;
+      settled = true;
+      resolve(normalizedTagValue(field, value));
+    };
+    const timeout = globalThis.setTimeout(() => finish(null), TAG_GET_TIMEOUT_MS);
+    try {
+      gtag('get', PUBLIC_MEASUREMENT_ID, field, (value: unknown) => {
+        globalThis.clearTimeout(timeout);
+        finish(value);
+      });
+    } catch {
+      globalThis.clearTimeout(timeout);
+      finish(null);
+    }
+  });
+};
+
+/** Adapter used by verified signup attribution; keeps one public tag gate and language policy. */
+export function createPublicSignupAnalyticsTag(): SignupAnalyticsTag {
+  return {
+    getClientId: () => publicTagGetter('client_id'),
+    getSessionId: () => publicTagGetter('session_id'),
+    signUp: () => {
+      const win = analyticsWindow();
+      if (!publicAnalyticsReady() || !win.gtag) return;
+      const gtag = win.gtag;
+      try {
+        gtag('event', 'sign_up', { content_language: contentLanguage() });
+      } catch {
+        // Analytics must never affect authentication.
+      }
+    },
+  };
+}
 
 const installTag = (win: AnalyticsWindow, page: PageMetadata): Gtag => {
   const dataLayer = (win.dataLayer ??= []);

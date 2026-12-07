@@ -11,7 +11,12 @@ import {
   aws_logs as logs,
 } from 'aws-cdk-lib';
 import { Construct } from 'constructs';
-import { AuthenticationResources, LOCAL_CALLBACK_ORIGIN, ROBOT_SCOPE } from './auth.js';
+import {
+  APPLICATION_USER_POOL_ID,
+  AuthenticationResources,
+  LOCAL_CALLBACK_ORIGIN,
+  ROBOT_SCOPE,
+} from './auth.js';
 import { lambdaTelemetryOptions } from './lambda-telemetry.js';
 import { executionLimitEnvironment, type PrivateLimits } from './private-limits.js';
 
@@ -22,6 +27,10 @@ export const DRAFT_TABLE_NAME = 'prompt-runner-game-drafts';
 export const DRAFT_LAMBDA_NAME = 'prompt-runner-game-draft-api';
 export const DRAFT_LAMBDA_ROLE_NAME = 'prompt-runner-game-draft-api-execution-us-east-1';
 export const DRAFT_LOG_GROUP_NAME = `/aws/lambda/${DRAFT_LAMBDA_NAME}`;
+export const SIGNUP_TRIGGER_LAMBDA_NAME = 'prompt-runner-game-signup-marker';
+export const SIGNUP_TRIGGER_LAMBDA_ROLE_NAME =
+  'prompt-runner-game-signup-marker-execution-us-east-1';
+export const SIGNUP_TRIGGER_LOG_GROUP_NAME = `/aws/lambda/${SIGNUP_TRIGGER_LAMBDA_NAME}`;
 export const STARTER_LAMBDA_NAME = 'prompt-runner-game-attempt-starter';
 export const LOCAL_API_ORIGIN = LOCAL_CALLBACK_ORIGIN.slice(0, -1);
 
@@ -39,6 +48,8 @@ export interface RobotResources {
   readonly draftTable: dynamodb.Table;
   readonly draftFunction: lambda.Function;
   readonly draftExecutionRole: iam.Role;
+  readonly signupTriggerFunction: lambda.Function;
+  readonly signupTriggerExecutionRole: iam.Role;
   readonly api: apigatewayv2.HttpApi;
   readonly apiBaseUrl: string;
 }
@@ -76,6 +87,65 @@ export function createRobotResources(scope: Construct, props: RobotResourcesProp
       resources: [draftTable.tableArn],
     }),
   );
+
+  const signupTriggerExecutionRole = new iam.Role(scope, 'SignupTriggerExecutionRole', {
+    roleName: SIGNUP_TRIGGER_LAMBDA_ROLE_NAME,
+    assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com'),
+    description: 'Runtime role for the Cognito signup confirmation marker.',
+  });
+  signupTriggerExecutionRole.addToPolicy(
+    new iam.PolicyStatement({
+      sid: 'WriteSignupMarker',
+      actions: ['dynamodb:PutItem'],
+      resources: [draftTable.tableArn],
+    }),
+  );
+  const signupTriggerLogGroup = new logs.LogGroup(scope, 'SignupTriggerLogGroup', {
+    logGroupName: SIGNUP_TRIGGER_LOG_GROUP_NAME,
+    retention: logs.RetentionDays.ONE_MONTH,
+  });
+  signupTriggerExecutionRole.addToPolicy(
+    new iam.PolicyStatement({
+      sid: 'WriteSignupTriggerLogs',
+      actions: ['logs:CreateLogStream', 'logs:PutLogEvents'],
+      resources: [`${signupTriggerLogGroup.logGroupArn}:*`],
+    }),
+  );
+  const signupTriggerFunction = new lambda.Function(scope, 'SignupTriggerFunction', {
+    functionName: SIGNUP_TRIGGER_LAMBDA_NAME,
+    runtime: lambda.Runtime.NODEJS_22_X,
+    handler: 'index.handler',
+    code: lambda.Code.fromAsset(path.resolve(__dirname, '../../apps/api/dist-signup-trigger')),
+    role: signupTriggerExecutionRole,
+    environment: { DRAFT_TABLE_NAME: draftTable.tableName },
+    timeout: cdk.Duration.seconds(5),
+    logGroup: signupTriggerLogGroup,
+  });
+  const signupTriggerPermission = new lambda.CfnPermission(
+    scope,
+    'SignupTriggerCognitoPermission',
+    {
+      action: 'lambda:InvokeFunction',
+      functionName: signupTriggerFunction.functionName,
+      principal: 'cognito-idp.amazonaws.com',
+      sourceArn: cdk.Stack.of(scope).formatArn({
+        service: 'cognito-idp',
+        resource: 'userpool',
+        resourceName: APPLICATION_USER_POOL_ID,
+      }),
+    },
+  );
+  signupTriggerPermission.node.addDependency(signupTriggerFunction);
+  // The trigger is attached after the function exists so the Lambda has no
+  // environment reference back to the pool/client and CloudFormation has no
+  // pool -> function -> client cycle. The resource-based permission limits
+  // invocation to this pool; the marker retains event source IDs and the API
+  // matches them against the verified JWT issuer/client before claiming.
+  props.authentication.userPool.addPropertyOverride(
+    'LambdaConfig.PostConfirmation',
+    signupTriggerFunction.functionArn,
+  );
+  props.authentication.userPool.node.addDependency(signupTriggerPermission);
 
   const logGroup = new logs.LogGroup(scope, 'DraftApiLogGroup', {
     logGroupName: DRAFT_LOG_GROUP_NAME,
@@ -150,6 +220,7 @@ export function createRobotResources(scope: Construct, props: RobotResourcesProp
       throttle.attemptBurst,
     ),
     'POST /attempts/{attemptId}/cancel': routeThrottle(throttle.cancelRate, throttle.cancelBurst),
+    'POST /analytics/signup-claim': routeThrottle(throttle.writeRate, throttle.writeBurst),
   });
   const authorizer = new authorizers.HttpJwtAuthorizer(
     'DraftJwtAuthorizer',
@@ -177,6 +248,7 @@ export function createRobotResources(scope: Construct, props: RobotResourcesProp
     readonly path: string;
     readonly methods: apigatewayv2.HttpMethod[];
   }> = [
+    { path: '/analytics/signup-claim', methods: [apigatewayv2.HttpMethod.POST] },
     { path: '/robots', methods: [apigatewayv2.HttpMethod.GET] },
     {
       path: '/robots/{uuid}',
@@ -218,6 +290,8 @@ export function createRobotResources(scope: Construct, props: RobotResourcesProp
     draftTable,
     draftFunction,
     draftExecutionRole: executionRole,
+    signupTriggerFunction,
+    signupTriggerExecutionRole,
     api,
     apiBaseUrl: api.apiEndpoint,
   };

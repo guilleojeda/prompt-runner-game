@@ -19,6 +19,11 @@ import {
   ConfirmationFailure,
   type PendingConfirmationClient,
 } from './pending-confirmation.js';
+import {
+  createSignupAttribution,
+  type SignupAttribution,
+  type SignupIntentMode,
+} from './signup-attribution.js';
 import { startPublicAnalytics } from './analytics.js';
 
 type AppPhase =
@@ -44,6 +49,8 @@ export interface AppProps {
   savedRobotApiFactory?: (config: AuthConfig, tokenProvider: ApiTokenProvider) => SavedRobotApi;
   attemptApiFactory?: (config: AuthConfig, tokenProvider: ApiTokenProvider) => AttemptApi;
   confirmationClientFactory?: (config: AuthConfig) => PendingConfirmationClient;
+  signupAttribution?: SignupAttribution;
+  signupAttributionFactory?: (config: AuthConfig) => SignupAttribution;
 }
 
 function errorMessage(error: unknown): string {
@@ -62,6 +69,109 @@ function confirmationErrorMessage(error: unknown): string {
 
 function createDefaultConfirmationClient(config: AuthConfig): PendingConfirmationClient {
   return new CognitoPendingConfirmationClient(config);
+}
+
+function createDefaultSignupAttribution(config: AuthConfig): SignupAttribution {
+  return createSignupAttribution({ apiBaseUrl: config.apiBaseUrl });
+}
+
+function prepareSignupAttribution(
+  ref: { current: SignupAttribution | null },
+  factory: (config: AuthConfig) => SignupAttribution,
+  config: AuthConfig,
+): void {
+  try {
+    ref.current ??= factory(config);
+    ref.current.prewarm();
+  } catch {
+    // Analytics is an optional attribution aid. Never make config or auth depend on it.
+  }
+}
+
+function prewarmSignupAttribution(ref: { current: SignupAttribution | null }): void {
+  try {
+    ref.current?.prewarm();
+  } catch {
+    // Analytics is an optional attribution aid. Never make auth depend on it.
+  }
+}
+
+function beginSignupAttribution(
+  ref: { current: SignupAttribution | null },
+  mode: SignupIntentMode = 'fresh',
+): void {
+  try {
+    ref.current?.begin(mode);
+  } catch {
+    // Analytics is an optional attribution aid. Never make auth depend on it.
+  }
+}
+
+function armDirectSignupHandoff(ref: { current: SignupAttribution | null }): void {
+  try {
+    ref.current?.armDirectHandoff();
+  } catch {
+    // Analytics is an optional attribution aid. Never make auth depend on it.
+  }
+}
+
+function discardSignupAttribution(ref: { current: SignupAttribution | null }): void {
+  try {
+    ref.current?.discard();
+  } catch {
+    // Analytics is an optional attribution aid. Never make logout depend on it.
+  }
+}
+
+function claimSignupAttribution(
+  ref: { current: SignupAttribution | null },
+  session: AuthSession,
+): void {
+  try {
+    const claim = ref.current?.claim({ accessToken: session.user.access_token });
+    if (claim) void claim.catch(() => undefined);
+  } catch {
+    // Analytics is an optional attribution aid. Never make auth depend on it.
+  }
+}
+
+function startPublicAnalyticsSafely(): void {
+  try {
+    startPublicAnalytics();
+  } catch {
+    // Analytics is an optional attribution aid. Never make auth depend on it.
+  }
+}
+
+function isAuthCallbackLocation(): boolean {
+  const href = globalThis.location?.href;
+  if (!href) return false;
+  try {
+    const url = new URL(href);
+    return url.searchParams.has('code') || url.searchParams.has('error');
+  } catch {
+    return false;
+  }
+}
+
+function isTransientCallbackFailure(error: unknown): boolean {
+  if (!(error instanceof AuthFailure)) return false;
+  if (error.code === 'network') return true;
+  const cause = error.cause;
+  if (cause instanceof TypeError) return true;
+  if (typeof cause === 'object' && cause !== null) {
+    const details = [
+      (cause as { message?: unknown }).message,
+      (cause as { error?: unknown }).error,
+      (cause as { error_description?: unknown }).error_description,
+    ]
+      .filter((value): value is string => typeof value === 'string')
+      .join(' ');
+    return /network|fetch|timeout|temporar|service[_ -]?unavailable|server[_ -]?error|rate limit|throttl|\b(?:429|500|502|503|504)\b/i.test(
+      details,
+    );
+  }
+  return false;
 }
 
 function LoginCard({
@@ -391,6 +501,8 @@ export function App({
     createSavedRobotApiClient(config, tokenProvider),
   attemptApiFactory = (config, tokenProvider) => createAttemptApiClient(config, tokenProvider),
   confirmationClientFactory = createDefaultConfirmationClient,
+  signupAttribution,
+  signupAttributionFactory = createDefaultSignupAttribution,
 }: AppProps) {
   const [phase, setPhase] = useState<AppPhase>('loading');
   const [session, setSession] = useState<AuthSession | null>(null);
@@ -433,6 +545,7 @@ export function App({
   const savedRobotApiFactoryRef = useRef(savedRobotApiFactory);
   const attemptApiFactoryRef = useRef(attemptApiFactory);
   const confirmationRef = useRef<PendingConfirmationClient | null>(confirmationClient ?? null);
+  const signupAttributionRef = useRef<SignupAttribution | null>(signupAttribution ?? null);
   const initializationRef = useRef<Promise<AuthSession | null> | null>(null);
 
   const invalidateLogoutIntent = useCallback((): void => {
@@ -498,7 +611,12 @@ export function App({
   }, []);
 
   useEffect(() => {
+    prewarmSignupAttribution(signupAttributionRef);
+  }, []);
+
+  useEffect(() => {
     let active = true;
+    const authCallbackReturn = isAuthCallbackLocation();
     if (!initializationRef.current) {
       initializationRef.current = (async (): Promise<AuthSession | null> => {
         let client = clientRef.current;
@@ -506,6 +624,7 @@ export function App({
           const config = await configLoader();
           configRef.current = config;
           setEditorConfig(config);
+          prepareSignupAttribution(signupAttributionRef, signupAttributionFactory, config);
           const nextClient = clientFactory(config);
           const nextConfirmationClient =
             confirmationRef.current ?? confirmationClientFactory(config);
@@ -531,6 +650,7 @@ export function App({
           const config = await configLoader();
           configRef.current = config;
           setEditorConfig(config);
+          prepareSignupAttribution(signupAttributionRef, signupAttributionFactory, config);
           draftApiRef.current ??= draftApiFactoryRef.current(
             config,
             () => accessSnapshotRef.current ?? '',
@@ -548,10 +668,14 @@ export function App({
           setRunnerApi(runnerApiRef.current);
         }
         setHasClient(true);
-        return client.initialize();
-      })().finally(() => {
-        startPublicAnalytics();
-      });
+        const initializedSession = await client.initialize();
+        startPublicAnalyticsSafely();
+        prewarmSignupAttribution(signupAttributionRef);
+        if (authCallbackReturn && initializedSession) {
+          claimSignupAttribution(signupAttributionRef, initializedSession);
+        }
+        return initializedSession;
+      })();
     }
     void initializationRef.current
       .then((initializedSession) => {
@@ -568,9 +692,20 @@ export function App({
         if (!active) {
           return;
         }
+        if (
+          initializationError instanceof AuthFailure &&
+          initializationError.code === 'callback' &&
+          !isTransientCallbackFailure(initializationError)
+        ) {
+          discardSignupAttribution(signupAttributionRef);
+        }
         setError(errorMessage(initializationError));
         setRetryAction(retryActionForError(initializationError, clientRef.current !== null));
         setPhase('error');
+      })
+      .finally(() => {
+        startPublicAnalyticsSafely();
+        prewarmSignupAttribution(signupAttributionRef);
       });
     return () => {
       active = false;
@@ -581,6 +716,7 @@ export function App({
     configLoader,
     confirmationClientFactory,
     initializationAttempt,
+    signupAttributionFactory,
   ]);
 
   useEffect(() => {
@@ -651,13 +787,18 @@ export function App({
     return () => window.clearTimeout(timer);
   }, [applySessionState, phase, session?.identity.sub, session?.user.expires_at]);
 
-  const startLogin = async (): Promise<void> => {
+  const startLogin = async (retry = false): Promise<void> => {
     const client = clientRef.current;
     if (!client) {
       setError('La configuración de acceso todavía no está lista.');
       setRetryAction('config');
       setPhase('error');
       return;
+    }
+    try {
+      signupAttributionRef.current?.beginLogin(retry);
+    } catch {
+      // Analytics is an optional attribution aid. Never make auth depend on it.
     }
     const loginContext = ++sessionEndRef.current;
     setRenewing(false);
@@ -690,7 +831,7 @@ export function App({
       return;
     }
     setLoginDiscardPrompt(false);
-    await startLogin();
+    await startLogin(phase === 'error' && retryAction === 'login');
   };
 
   const discardAndBeginLogin = (): void => {
@@ -734,10 +875,20 @@ export function App({
       return;
     }
     try {
+      // Capture the anonymous origin before ConfirmSignUp reaches Cognito. A successful
+      // confirmation is followed by managed login; transient code/network failures retain it.
+      beginSignupAttribution(signupAttributionRef, 'direct');
       await client.confirm(email, code);
+      armDirectSignupHandoff(signupAttributionRef);
       setConfirmationMessage('Email confirmado. Ahora ingresá para continuar.');
       setPhase('visitor');
     } catch (confirmationFailure) {
+      if (
+        confirmationFailure instanceof ConfirmationFailure &&
+        (confirmationFailure.code === 'account' || confirmationFailure.code === 'configuration')
+      ) {
+        discardSignupAttribution(signupAttributionRef);
+      }
       setConfirmationError(confirmationErrorMessage(confirmationFailure));
     } finally {
       setConfirmationBusy(false);
@@ -770,6 +921,7 @@ export function App({
   };
 
   const performLogout = async () => {
+    discardSignupAttribution(signupAttributionRef);
     invalidateLogoutIntent();
     sessionEndRef.current += 1;
     if (session) {
@@ -890,6 +1042,9 @@ export function App({
       const sameIdentity =
         restoredSession !== null &&
         (previous === null || restoredSession.identity.sub === previous.identity.sub);
+      if (restoredSession && sameIdentity) {
+        claimSignupAttribution(signupAttributionRef, restoredSession);
+      }
       applySessionState(sameIdentity ? restoredSession : null);
       setRenewing(false);
       setRetryAction(null);

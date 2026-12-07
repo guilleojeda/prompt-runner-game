@@ -2,6 +2,7 @@
 node_modules/
 dist/
 dist-start/
+dist-signup-trigger/
 cdk.out/
 coverage/
 playwright-report/

@@ -2,6 +2,50 @@
 
 Consulta de fuentes oficiales: **16–20 de septiembre de 2026**. La configuración declarada para el producto usa Cognito con envío nativo mediante SES en el mismo User Pool, según [acceso y entrega](../architecture/acceso-y-entrega.md). Esta referencia conserva por separado los límites publicados de cada modalidad; el estado y las cuotas efectivos de la cuenta se registran en [cuenta AWS](cuenta-aws.md). El producto exige registro abierto y control del email según [plataforma](../intent/plataforma.md).
 
+## Marcador de alta verificada
+
+El User Pool usa el trigger `PostConfirmation_ConfirmSignUp` únicamente para dejar un marcador
+interno de confirmación. El trigger ignora `PostConfirmation_ConfirmForgotPassword`, exige que
+`userAttributes.email_verified` sea `true` y conserva el `userPoolId` y `clientId` de la
+invocación junto con la hora del servidor. La autorización de Lambda está limitada al pool del
+juego; el API solo puede reclamar un marcador cuyo pool coincida con el emisor JWT y cuyo cliente
+coincida con el cliente web autenticado. El `sub` solo se usa como clave interna de la cuenta y
+no se devuelve; no se guarda email, contenido de navegador ni datos de Google Analytics en el
+marcador.
+
+Tras volver al juego, el navegador puede llamar al endpoint autenticado:
+
+```http
+POST /analytics/signup-claim
+Authorization: Bearer <access-token>
+Content-Type: application/json
+
+{"startedAt": 1770000000000}
+```
+
+Con un access token válido y un cuerpo válido, la respuesta es `200` con
+`{ "eligible": true|false }` y no incluye identificadores; las solicitudes no autorizadas o mal
+formadas conservan las respuestas 4xx normales del API.
+`startedAt` es un entero epoch en milisegundos capturado al iniciar el registro en ese navegador.
+El API reclama el marcador una sola vez mediante una actualización condicional; solo acepta una
+marca de los últimos 30 minutos y permite que el marcador quede hasta dos minutos por delante del
+reloj del API. La marca nunca se acepta antes de `startedAt`. Las llamadas
+concurrentes, reintentos de Cognito, refresh, login ordinario, replay del callback y recuperación
+de contraseña no producen una segunda elegibilidad. Si el marcador o su escritura no están
+disponibles, el API devuelve `eligible: false` y la autenticación y el juego continúan.
+
+Los errores acotados de escritura en DynamoDB se absorben y dejan `eligible: false`, pero una
+configuración ausente del trigger, un permiso de invocación incorrecto o un timeout de la
+plataforma de Cognito pueden impedir la confirmación; esa dependencia de disponibilidad es
+aceptada. El endpoint no recibe ni emite datos de atribución; la atribución de la sesión se
+mantiene exclusivamente en el cliente y GA4.
+
+La infraestructura fija el User Pool de producción (`us-east-1_4LuUPZZFf`) en el permiso de
+invocación para que ese permiso exista antes de actualizar `LambdaConfig`. Si se reemplaza
+intencionalmente el pool, primero se debe actualizar ese ID y la lista de protección de identidad
+en la misma revisión, desplegar el stack de Access y recién después desplegar Hosting; se debe
+verificar el nuevo pool, cliente, WAF y trigger antes de confirmar cuentas.
+
 ## Registro y acceso en Cognito
 
 | Modalidad | Contrato publicado |

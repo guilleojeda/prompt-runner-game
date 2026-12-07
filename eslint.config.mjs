@@ -9,6 +9,7 @@ export default tseslint.config(
     ignores: [
       '**/dist/**',
       '**/dist-start/**',
+      '**/dist-signup-trigger/**',
       '**/cdk.out/**',
       '**/coverage/**',
       '**/node_modules/**',

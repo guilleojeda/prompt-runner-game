@@ -15,7 +15,11 @@ import {
   STARTER_LOG_GROUP_NAME,
   attemptBodiesBucketNameFor,
 } from './execution.js';
-import { STARTER_LAMBDA_NAME } from './robot.js';
+import {
+  SIGNUP_TRIGGER_LAMBDA_NAME,
+  SIGNUP_TRIGGER_LAMBDA_ROLE_NAME,
+  STARTER_LAMBDA_NAME,
+} from './robot.js';
 
 // CDK's first template synthesis pays one-time construct startup cost; this
 // timeout gives infrastructure assertions room for that cost without changing
@@ -403,8 +407,16 @@ describe('PromptRunnerAccessStack', { timeout: CDK_SYNTH_STARTUP_TIMEOUT_MS }, (
         Resource: expect.arrayContaining([
           'arn:aws:lambda:us-east-1:387483252302:function:prompt-runner-game-draft-api',
           'arn:aws:lambda:us-east-1:387483252302:function:prompt-runner-game-draft-api:*',
+          `arn:aws:lambda:us-east-1:387483252302:function:${SIGNUP_TRIGGER_LAMBDA_NAME}`,
+          `arn:aws:lambda:us-east-1:387483252302:function:${SIGNUP_TRIGGER_LAMBDA_NAME}:*`,
         ]),
       }),
+    );
+    expect(bySid('DraftLambdaRoleLifecycle')?.Resource).toEqual(
+      expect.arrayContaining([
+        'arn:aws:iam::387483252302:role/prompt-runner-game-draft-api-execution-us-east-1',
+        `arn:aws:iam::387483252302:role/${SIGNUP_TRIGGER_LAMBDA_ROLE_NAME}`,
+      ]),
     );
     expect(bySid('DraftHttpApi')).toEqual(
       expect.objectContaining({
@@ -430,15 +442,17 @@ describe('PromptRunnerAccessStack', { timeout: CDK_SYNTH_STARTUP_TIMEOUT_MS }, (
     expect(bySid('ReadDraftApiLogGroupDetails')).toEqual(
       expect.objectContaining({
         Action: 'logs:GetDataProtectionPolicy',
-        Resource:
+        Resource: expect.arrayContaining([
           'arn:aws:logs:us-east-1:387483252302:log-group:/aws/lambda/prompt-runner-game-draft-api:*',
+        ]),
       }),
     );
     expect(bySid('ListDraftApiLogGroupTags')).toEqual(
       expect.objectContaining({
         Action: 'logs:ListTagsForResource',
-        Resource:
+        Resource: expect.arrayContaining([
           'arn:aws:logs:us-east-1:387483252302:log-group:/aws/lambda/prompt-runner-game-draft-api',
+        ]),
       }),
     );
     expect(bySid('TagDraftApiStages')).toEqual(

@@ -302,7 +302,9 @@ describe('PromptRunnerHostingStack', { timeout: CDK_SYNTH_STARTUP_TIMEOUT_MS }, 
       pool.Properties.VerificationMessageTemplate.EmailMessage.match(/\{####\}/g),
     ).toHaveLength(1);
     expect(pool.Properties).not.toHaveProperty('SmsConfiguration');
-    expect(pool.Properties).not.toHaveProperty('LambdaConfig');
+    expect(pool.Properties.LambdaConfig).toMatchObject({
+      PostConfirmation: { 'Fn::GetAtt': [expect.any(String), 'Arn'] },
+    });
     expect(pool.Properties).not.toHaveProperty('MfaConfiguration');
     expect(pool.Properties).not.toHaveProperty('EmailVerificationMessage');
     expect(pool.Properties).not.toHaveProperty('EmailVerificationSubject');
@@ -359,7 +361,7 @@ describe('PromptRunnerHostingStack', { timeout: CDK_SYNTH_STARTUP_TIMEOUT_MS }, 
   it('uses the pre-created deployment role and publishes entry after assets', () => {
     const synthesized = template();
 
-    synthesized.resourceCountIs('AWS::IAM::Role', 4);
+    synthesized.resourceCountIs('AWS::IAM::Role', 5);
     synthesized.resourceCountIs('Custom::CDKBucketDeployment', 2);
     const deployments = synthesized.findResources('Custom::CDKBucketDeployment');
     const deploymentProperties = Object.values(deployments).map((resource) => resource.Properties);
@@ -400,7 +402,7 @@ describe('PromptRunnerHostingStack', { timeout: CDK_SYNTH_STARTUP_TIMEOUT_MS }, 
       'ClientSecret',
     );
     const functions = synthesized.findResources('AWS::Lambda::Function');
-    expect(Object.values(functions)).toHaveLength(4);
+    expect(Object.values(functions)).toHaveLength(5);
     const deploymentFunction = Object.values(functions).find(
       (resource) =>
         resource.Properties.Role ===
@@ -430,9 +432,17 @@ describe('PromptRunnerHostingStack', { timeout: CDK_SYNTH_STARTUP_TIMEOUT_MS }, 
       },
     });
     const roles = synthesized.findResources('AWS::IAM::Role');
-    expect(Object.values(roles)[0].Properties.RoleName).toBe(DRAFT_LAMBDA_ROLE_NAME);
+    expect(
+      Object.values(roles).find(
+        (resource) => resource.Properties.RoleName === DRAFT_LAMBDA_ROLE_NAME,
+      ),
+    ).toBeDefined();
     const logGroups = synthesized.findResources('AWS::Logs::LogGroup');
-    expect(Object.values(logGroups)[0].Properties.LogGroupName).toBe(DRAFT_LOG_GROUP_NAME);
+    expect(
+      Object.values(logGroups).find(
+        (resource) => resource.Properties.LogGroupName === DRAFT_LOG_GROUP_NAME,
+      ),
+    ).toBeDefined();
     synthesized.hasOutput('BuildRevision', { Value: 'test-revision' });
   });
 
@@ -452,7 +462,7 @@ describe('PromptRunnerHostingStack', { timeout: CDK_SYNTH_STARTUP_TIMEOUT_MS }, 
       },
     });
     const routes = Object.values(synthesized.findResources('AWS::ApiGatewayV2::Route'));
-    expect(routes).toHaveLength(19);
+    expect(routes).toHaveLength(20);
     for (const route of routes) {
       expect(route.Properties).toMatchObject({
         AuthorizationType: 'JWT',
@@ -479,6 +489,7 @@ describe('PromptRunnerHostingStack', { timeout: CDK_SYNTH_STARTUP_TIMEOUT_MS }, 
         'GET /animation-preference',
         'PUT /animation-preference',
         'GET /quota',
+        'POST /analytics/signup-claim',
       ]).toContain(route.Properties.RouteKey);
     }
   });
