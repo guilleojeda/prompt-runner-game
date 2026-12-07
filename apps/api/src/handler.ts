@@ -262,7 +262,7 @@ const verifyIdentity = async (
     throw new ApiError(403, 'forbidden', 'La identidad no coincide con la sesión.');
   }
   const emailVerified = (userInfo as Record<string, unknown>).email_verified;
-  if (emailVerified !== true) {
+  if (emailVerified !== true && emailVerified !== 'true') {
     throw new ApiError(403, 'forbidden', 'La cuenta todavía no está verificada.');
   }
   return {

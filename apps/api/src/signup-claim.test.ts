@@ -118,8 +118,8 @@ describe('signup claim API', () => {
     expect(claim).not.toHaveBeenCalled();
   });
 
-  it('requires the UserInfo email_verified value to be the boolean true', async () => {
-    const claim = vi.fn();
+  it('accepts Cognito UserInfo email_verified as the string true', async () => {
+    const claim = vi.fn().mockResolvedValue(false);
     const response = await handleRequest(
       eventFor(JSON.stringify({ startedAt: 1_700_000_000_000 })),
       {
@@ -132,8 +132,9 @@ describe('signup claim API', () => {
         ),
       },
     );
-    expect(response.statusCode).toBe(403);
-    expect(claim).not.toHaveBeenCalled();
+    expect(response.statusCode).toBe(200);
+    expect(responseBody(response)).toEqual({ eligible: false });
+    expect(claim).toHaveBeenCalledOnce();
   });
 });
 

@@ -6,9 +6,9 @@ Consulta de fuentes oficiales: **16–20 de septiembre de 2026**. La configuraci
 
 El User Pool usa el trigger `PostConfirmation_ConfirmSignUp` únicamente para dejar un marcador
 interno de confirmación. El trigger ignora `PostConfirmation_ConfirmForgotPassword`, exige que
-`userAttributes.email_verified` sea `true` y conserva el `userPoolId` y `clientId` de la
-invocación junto con la hora del servidor. La autorización de Lambda está limitada al pool del
-juego; el API solo puede reclamar un marcador cuyo pool coincida con el emisor JWT y cuyo cliente
+`userAttributes.email_verified` sea la cadena exacta `'true'` y conserva el `userPoolId` y
+`clientId` de la invocación junto con la hora del servidor. La autorización de Lambda está
+limitada al pool del juego; el API solo puede reclamar un marcador cuyo pool coincida con el emisor JWT y cuyo cliente
 coincida con el cliente web autenticado. El `sub` solo se usa como clave interna de la cuenta y
 no se devuelve; no se guarda email, contenido de navegador ni datos de Google Analytics en el
 marcador.
@@ -33,6 +33,10 @@ reloj del API. La marca nunca se acepta antes de `startedAt`. Las llamadas
 concurrentes, reintentos de Cognito, refresh, login ordinario, replay del callback y recuperación
 de contraseña no producen una segunda elegibilidad. Si el marcador o su escritura no están
 disponibles, el API devuelve `eligible: false` y la autenticación y el juego continúan.
+
+Para el acceso normal, el API acepta `email_verified` como el booleano `true` o como la cadena
+exacta `'true'`, que es la forma que Cognito publica actualmente en `/oauth2/userInfo`; rechaza la
+ausencia, `false` y otras representaciones.
 
 Los errores acotados de escritura en DynamoDB se absorben y dejan `eligible: false`, pero una
 configuración ausente del trigger, un permiso de invocación incorrecto o un timeout de la
