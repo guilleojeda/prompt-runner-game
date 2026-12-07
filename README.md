@@ -115,6 +115,7 @@ Las consultas de servicios se conservan por tema, con fecha, fuentes y límites 
 | [Bedrock](docs/reference/bedrock.md)                 | Sonnet 5/4.6, APIs, selección de herramientas, tokens, caché y tarifas.                     |
 | [Identidad y correo](docs/reference/identidad.md)    | Cognito, verificación de email, OTP, SES, interfaces y costos.                              |
 | [Datos y entrega](docs/reference/datos-y-entrega.md) | DynamoDB, S3, Lambda/API Gateway, CDK, publicación web y GitHub Actions.                    |
+| [Analítica de audiencia](docs/reference/analitica.md) | Propiedad GA4 de producción, cobertura y consultas para el dashboard. |
 | [Cuenta AWS](docs/reference/cuenta-aws.md)           | Resultados de consultas de lectura al entorno y lo que esas consultas no verifican.         |
 
 ## Arquitectura

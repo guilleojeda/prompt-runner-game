@@ -19,6 +19,7 @@ import {
   ConfirmationFailure,
   type PendingConfirmationClient,
 } from './pending-confirmation.js';
+import { startPublicAnalytics } from './analytics.js';
 
 type AppPhase =
   | 'loading'
@@ -548,7 +549,9 @@ export function App({
         }
         setHasClient(true);
         return client.initialize();
-      })();
+      })().finally(() => {
+        startPublicAnalytics();
+      });
     }
     void initializationRef.current
       .then((initializedSession) => {
@@ -1146,7 +1149,9 @@ export function App({
       </p>
       {!attemptBusy && (
         <footer className="game-footer">
-          <span>Guille Ojeda</span>
+          <a href="https://guilleojeda.com/" referrerPolicy="origin">
+            Guille Ojeda
+          </a>
           <a href="/privacidad">Privacidad</a>
           <a href="mailto:contacto@guilleojeda.com">Contacto</a>
         </footer>

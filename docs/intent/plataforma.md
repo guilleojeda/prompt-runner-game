@@ -38,11 +38,19 @@ El jugador accede a sus propias configuraciones, objetos, intentos, resultados y
 
 ## Información conservada
 
-La política pública describe el email de la cuenta, las configuraciones y el historial privado, incluido el registro de decisiones e inferencias. Las instrucciones, las descripciones de herramientas y la observación local se envían a Amazon Bedrock. El jugador puede solicitar la eliminación de su cuenta y esos datos escribiendo a `contacto@guilleojeda.com` desde el email registrado; la solicitud se verifica y se procesa manualmente. Los registros técnicos de operación se conservan aparte para diagnóstico y seguridad con acceso restringido. No se incorporan analítica de visitantes ni cookies de marketing.
+La política pública describe el email de la cuenta, las configuraciones y el historial privado, incluido el registro de decisiones e inferencias. Las instrucciones, las descripciones de herramientas y la observación local se envían a Amazon Bedrock. El jugador puede solicitar la eliminación de su cuenta y esos datos escribiendo a `contacto@guilleojeda.com` desde el email registrado; la solicitud se verifica y se procesa manualmente. Los registros técnicos de operación se conservan aparte para diagnóstico y seguridad con acceso restringido.
 
 La información del contrato vigente se conserva en el servidor, incluida la configuración del robot, el nivel asociado a cada intento, los eventos, observaciones, llamadas, resultados y métricas. Los intentos vigentes no caducan automáticamente mientras ese contrato siga operativo. Los datos de prueba de contratos anteriores pueden borrarse o quedar sin uso si no interfieren; no se exige migrarlos ni conservar lectores antiguos.
 
 Se conserva también la preferencia de Animación y su valor fijado al pulsar Probar para cada intento. Desactivarla solo omite la reproducción automática: el servidor calcula y guarda el mismo registro completo. El flujo de bloqueo, animación opcional y resultado se define en [experiencia](experiencia.md).
+
+## Analítica pública
+
+La portada, el juego y la política pública del origen canónico `https://robotrunner.guilleojeda.com` usan el tag normal de Google Analytics 4. La [configuración pública de analítica](../reference/analitica.md) conserva los IDs, la zona, la moneda, la retención y la consulta de referencia. La recolección se limita a las tres rutas reales `/`, `/jugar` y `/privacidad`: cada documento envía una única vista explícita, y la navegación de superficies internas del editor no crea vistas virtuales.
+
+La medición conserva sólo la información de adquisición anónima disponible (referente seguro y valores UTM permitidos) y el idioma visible como `content_language` (`es`, `en` o `unknown`). El pie de página mide el clic hacia `https://guilleojeda.com/` como evento GA4 `click` con `outbound=true`, `link_url`, `link_domain` y campaña segura. No se envían `user_id`, email, subject de Cognito, tokens, códigos de callback, prompts, instrucciones, contenido de formularios, identificadores de cuentas o intentos.
+
+La configuración desactiva vistas automáticas, Google Signals, personalización y publicidad; usa cookies de medición con prefijo `rr` y ámbito del host de producción. El tag no se carga en localhost, previsualizaciones, rutas inesperadas, el monitor privado ni Cognito. Antes de cargarlo se limpia la URL visible para retirar callbacks y valores de campaña inseguros; el juego espera a que Cognito consuma un callback para no alterar su estado OIDC ni su almacenamiento. El bloqueo o fallo de la medición no bloquea acceso, navegación ni juego. La definición de `sign_up` verificado y su puente de atribución pertenecen a una fase de identidad separada y no se implementan en este slice.
 
 Los datos del contrato vigente no caducan automáticamente mientras ese contrato siga operativo. La persistencia del producto no se reduce a la memoria del navegador o a la vida de una ejecución del agente. Los registros de contratos reemplazados no requieren lectores ni conservación; los datos de prueba pueden quedar sin uso o eliminarse.
 
