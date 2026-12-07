@@ -204,6 +204,14 @@ export function createRobotResources(scope: Construct, props: RobotResourcesProp
     draftFunction.node.defaultChild as lambda.CfnFunction,
     'Apply API stage changes only after the updated request handler is deployed.',
   );
+  const addRoutes = (options: Parameters<typeof api.addRoutes>[0]): void => {
+    for (const route of api.addRoutes(options)) {
+      stageResource.addResourceDependency(
+        route.node.defaultChild as apigatewayv2.CfnRoute,
+        'Apply API stage route settings only after the referenced route exists.',
+      );
+    }
+  };
   const routeThrottle = (rateLimit: number, burstLimit: number) => ({
     ThrottlingRateLimit: rateLimit,
     ThrottlingBurstLimit: burstLimit,
@@ -231,7 +239,7 @@ export function createRobotResources(scope: Construct, props: RobotResourcesProp
     },
   );
   const integration = new integrations.HttpLambdaIntegration('DraftApiIntegration', draftFunction);
-  api.addRoutes({
+  addRoutes({
     path: '/draft',
     methods: [apigatewayv2.HttpMethod.GET, apigatewayv2.HttpMethod.PUT],
     integration,
@@ -277,7 +285,7 @@ export function createRobotResources(scope: Construct, props: RobotResourcesProp
     { path: '/quota', methods: [apigatewayv2.HttpMethod.GET] },
   ];
   for (const route of authenticatedRoutes) {
-    api.addRoutes({
+    addRoutes({
       path: route.path,
       methods: route.methods,
       integration,

@@ -195,6 +195,11 @@ describe('robot infrastructure', { timeout: 15_000 }, () => {
     expect(stage).toBeDefined();
     expect(apiFunction).toBeDefined();
     const dependencies = stage?.[1].DependsOn;
-    expect(Array.isArray(dependencies) ? dependencies : [dependencies]).toContain(apiFunction?.[0]);
+    const dependencyIds = Array.isArray(dependencies) ? dependencies : [dependencies];
+    expect(dependencyIds).toContain(apiFunction?.[0]);
+    const routeIds = Object.entries(resources)
+      .filter(([, resource]) => resource.Type === 'AWS::ApiGatewayV2::Route')
+      .map(([logicalId]) => logicalId);
+    expect(dependencyIds).toEqual(expect.arrayContaining(routeIds));
   });
 });
