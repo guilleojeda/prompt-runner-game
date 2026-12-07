@@ -14,6 +14,9 @@ import {
   DRAFT_LAMBDA_ROLE_NAME,
   DRAFT_LOG_GROUP_NAME,
   DRAFT_TABLE_NAME,
+  SIGNUP_TRIGGER_LAMBDA_NAME,
+  SIGNUP_TRIGGER_LAMBDA_ROLE_NAME,
+  SIGNUP_TRIGGER_LOG_GROUP_NAME,
   STARTER_LAMBDA_NAME,
 } from './robot.js';
 import {
@@ -44,6 +47,9 @@ import {
   MONITORING_METRICS_ROLE_NAME,
   monitoringBucketNameFor,
 } from './monitoring-constants.js';
+import { APPLICATION_USER_POOL_ID } from './auth.js';
+
+export { APPLICATION_USER_POOL_ID } from './auth.js';
 
 export const GITHUB_OIDC_URL = 'https://token.actions.githubusercontent.com';
 export const GITHUB_OIDC_AUDIENCE = 'sts.amazonaws.com';
@@ -51,9 +57,7 @@ export const GITHUB_MAIN_SUBJECT =
   'repo:guilleojeda@18320860/prompt-runner-game@1373331195:ref:refs/heads/main';
 export const BOOTSTRAP_CFN_EXECUTION_ROLE_NAME = 'cdk-hnb659fds-cfn-exec-role';
 // WAF's permission-only Cognito calls do not supply resource tags. Scope them
-// to the existing retained pool in this single deployment instead. Update this
-// ID if the pool is deliberately replaced; ordinary pool operations use tags.
-export const APPLICATION_USER_POOL_ID = 'us-east-1_4LuUPZZFf';
+// to the existing retained pool in this single deployment instead.
 
 export interface PromptRunnerAccessStackProps extends cdk.StackProps {
   /** ARN of the provider already registered in the account, when one exists. */
@@ -629,6 +633,11 @@ export class PromptRunnerAccessStack extends cdk.Stack {
     const draftRoleArn = `arn:${cdk.Aws.PARTITION}:iam::${account}:role/${DRAFT_LAMBDA_ROLE_NAME}`;
     const draftLogGroupArn = `arn:${cdk.Aws.PARTITION}:logs:${region}:${account}:log-group:${DRAFT_LOG_GROUP_NAME}`;
     const draftLogGroupWithStreamsArn = `${draftLogGroupArn}:*`;
+    const signupTriggerFunctionArn = `arn:${cdk.Aws.PARTITION}:lambda:${region}:${account}:function:${SIGNUP_TRIGGER_LAMBDA_NAME}`;
+    const signupTriggerFunctionVersionArn = `${signupTriggerFunctionArn}:*`;
+    const signupTriggerRoleArn = `arn:${cdk.Aws.PARTITION}:iam::${account}:role/${SIGNUP_TRIGGER_LAMBDA_ROLE_NAME}`;
+    const signupTriggerLogGroupArn = `arn:${cdk.Aws.PARTITION}:logs:${region}:${account}:log-group:${SIGNUP_TRIGGER_LOG_GROUP_NAME}`;
+    const signupTriggerLogGroupWithStreamsArn = `${signupTriggerLogGroupArn}:*`;
 
     new iam.ManagedPolicy(this, 'RobotCfnExecutionPolicy', {
       managedPolicyName: 'prompt-runner-game-robot-cfn-execution',
@@ -674,7 +683,12 @@ export class PromptRunnerAccessStack extends cdk.Stack {
             'lambda:UpdateFunctionCode',
             'lambda:UpdateFunctionConfiguration',
           ],
-          resources: [draftFunctionArn, draftFunctionVersionArn],
+          resources: [
+            draftFunctionArn,
+            draftFunctionVersionArn,
+            signupTriggerFunctionArn,
+            signupTriggerFunctionVersionArn,
+          ],
         }),
         new iam.PolicyStatement({
           sid: 'DraftLambdaRoleLifecycle',
@@ -690,12 +704,12 @@ export class PromptRunnerAccessStack extends cdk.Stack {
             'iam:UntagRole',
             'iam:UpdateAssumeRolePolicy',
           ],
-          resources: [draftRoleArn],
+          resources: [draftRoleArn, signupTriggerRoleArn],
         }),
         new iam.PolicyStatement({
           sid: 'PassDraftLambdaRole',
           actions: ['iam:PassRole'],
-          resources: [draftRoleArn],
+          resources: [draftRoleArn, signupTriggerRoleArn],
           conditions: { StringEquals: { 'iam:PassedToService': 'lambda.amazonaws.com' } },
         }),
         new iam.PolicyStatement({
@@ -706,12 +720,12 @@ export class PromptRunnerAccessStack extends cdk.Stack {
             'logs:DeleteRetentionPolicy',
             'logs:PutRetentionPolicy',
           ],
-          resources: [draftLogGroupWithStreamsArn],
+          resources: [draftLogGroupWithStreamsArn, signupTriggerLogGroupWithStreamsArn],
         }),
         new iam.PolicyStatement({
           sid: 'TagDraftApiLogGroup',
           actions: ['logs:TagResource', 'logs:UntagResource'],
-          resources: [draftLogGroupArn],
+          resources: [draftLogGroupArn, signupTriggerLogGroupArn],
         }),
         new iam.PolicyStatement({
           // These CloudWatch Logs reads do not support a resource ARN.
@@ -728,12 +742,12 @@ export class PromptRunnerAccessStack extends cdk.Stack {
         new iam.PolicyStatement({
           sid: 'ReadDraftApiLogGroupDetails',
           actions: ['logs:GetDataProtectionPolicy'],
-          resources: [draftLogGroupWithStreamsArn],
+          resources: [draftLogGroupWithStreamsArn, signupTriggerLogGroupWithStreamsArn],
         }),
         new iam.PolicyStatement({
           sid: 'ListDraftApiLogGroupTags',
           actions: ['logs:ListTagsForResource'],
-          resources: [draftLogGroupArn],
+          resources: [draftLogGroupArn, signupTriggerLogGroupArn],
         }),
         new iam.PolicyStatement({
           sid: 'DraftHttpApi',

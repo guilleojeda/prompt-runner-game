@@ -4,6 +4,11 @@ import { Construct } from 'constructs';
 import { managedLoginAssets, managedLoginSettings } from './auth-branding.js';
 
 export const COGNITO_DOMAIN_PREFIX = 'prompt-runner-game';
+// The retained production pool is pinned so Cognito's Lambda invoke
+// permission can be created before the pool's LambdaConfig update without a
+// reverse CloudFormation reference. Update this ID deliberately if the pool
+// is intentionally replaced; see the identity deployment procedure.
+export const APPLICATION_USER_POOL_ID = 'us-east-1_4LuUPZZFf';
 export const LOCAL_CALLBACK_ORIGIN = 'http://localhost:5173/';
 export const ROBOT_SCOPE_IDENTIFIER = 'prompt-runner';
 export const ROBOT_SCOPE_NAME = 'robot';

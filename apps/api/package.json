@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "build": "esbuild src/index.ts --bundle --platform=node --target=node22 --format=iife --global-name=PromptRunnerApi --footer:js='module.exports = { handler: PromptRunnerApi.handler };' --outfile=dist/index.js --sourcemap=external && esbuild src/start.ts --bundle --platform=node --target=node22 --format=iife --global-name=PromptRunnerStarter --footer:js='module.exports = { handler: PromptRunnerStarter.handler };' --outfile=dist-start/index.js --sourcemap=external",
+    "build": "esbuild src/index.ts --bundle --platform=node --target=node22 --format=iife --global-name=PromptRunnerApi --footer:js='module.exports = { handler: PromptRunnerApi.handler };' --outfile=dist/index.js --sourcemap=external && esbuild src/start.ts --bundle --platform=node --target=node22 --format=iife --global-name=PromptRunnerStarter --footer:js='module.exports = { handler: PromptRunnerStarter.handler };' --outfile=dist-start/index.js --sourcemap=external && esbuild src/signup-trigger.ts --bundle --platform=node --target=node22 --format=iife --global-name=PromptRunnerSignupTrigger --footer:js='module.exports = { handler: PromptRunnerSignupTrigger.handler };' --outfile=dist-signup-trigger/index.js --sourcemap=external",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

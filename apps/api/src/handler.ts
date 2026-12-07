@@ -54,6 +54,7 @@ import {
 import { summaryOf, type PersistedAttempt } from '../../../shared/server/attempt.js';
 import { instrumentAwsClient } from '../../../shared/aws-client-telemetry.js';
 import { logLambdaRecord, withLambdaTelemetry } from '../../../shared/lambda-telemetry.js';
+import { createDynamoSignupMarkerStore, type SignupMarkerStore } from './signup-claim.js';
 
 const APPLICATION_SCOPE = 'prompt-runner/robot';
 const STORED_DRAFT_INCOMPATIBLE_MESSAGE =
@@ -66,6 +67,8 @@ const ATTEMPT_UNAVAILABLE_MESSAGE =
 interface Identity {
   readonly sub: string;
   readonly authTime: unknown;
+  readonly clientId: string;
+  readonly userPoolId?: string;
 }
 
 interface HandlerDependencies {
@@ -79,6 +82,8 @@ interface HandlerDependencies {
   readonly dynamoClient?: DynamoDBClient;
   readonly s3Client?: S3Client;
   readonly lambdaClient?: LambdaClient;
+  readonly signupMarkerStore?: SignupMarkerStore;
+  readonly now?: () => number;
 }
 
 class ApiError extends Error {
@@ -152,6 +157,18 @@ const authorizerClaims = (event: APIGatewayProxyEventV2): Record<string, unknown
 const claimString = (claims: Record<string, unknown>, key: string): string | undefined => {
   const value = claims[key];
   return typeof value === 'string' ? value : undefined;
+};
+
+const userPoolIdFromIssuer = (value: string | undefined): string | undefined => {
+  if (!value) return undefined;
+  try {
+    const issuer = new URL(value);
+    if (issuer.protocol !== 'https:') return undefined;
+    const poolId = issuer.pathname.split('/').filter(Boolean).at(-1);
+    return poolId && /^[-A-Za-z0-9_]+$/u.test(poolId) ? poolId : undefined;
+  } catch {
+    return undefined;
+  }
 };
 
 const verifyIdentity = async (
@@ -245,10 +262,15 @@ const verifyIdentity = async (
     throw new ApiError(403, 'forbidden', 'La identidad no coincide con la sesión.');
   }
   const emailVerified = (userInfo as Record<string, unknown>).email_verified;
-  if (emailVerified !== true && emailVerified !== 'true') {
+  if (emailVerified !== true) {
     throw new ApiError(403, 'forbidden', 'La cuenta todavía no está verificada.');
   }
-  return { sub, authTime: claims.auth_time };
+  return {
+    sub,
+    authTime: claims.auth_time,
+    clientId: dependencies.clientId,
+    userPoolId: userPoolIdFromIssuer(claimString(claims, 'iss')),
+  };
 };
 
 const requestPath = (event: APIGatewayProxyEventV2): string =>
@@ -573,6 +595,23 @@ const configFrom = (dependencies: HandlerDependencies) => {
   return { clientId, userInfoUrl };
 };
 
+const signupClaimInput = (value: unknown): number => {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    Array.isArray(value) ||
+    Object.keys(value).length !== 1 ||
+    !Object.prototype.hasOwnProperty.call(value, 'startedAt')
+  ) {
+    throw new ApiError(400, 'invalid', 'La solicitud debe incluir startedAt.');
+  }
+  const startedAt = (value as { startedAt: unknown }).startedAt;
+  if (typeof startedAt !== 'number' || !Number.isSafeInteger(startedAt) || startedAt < 0) {
+    throw new ApiError(400, 'invalid', 'startedAt debe ser un entero epoch en milisegundos.');
+  }
+  return startedAt;
+};
+
 export const handleRequest = async (
   event: APIGatewayProxyEventV2,
   dependencies: HandlerDependencies = {},
@@ -599,6 +638,8 @@ export const handleRequest = async (
       parts.length === 3 && parts[0] === 'attempts' && parts[2] === 'presentation-complete';
     const isAnimationPreference = parts.length === 1 && parts[0] === 'animation-preference';
     const isQuota = parts.length === 1 && parts[0] === 'quota';
+    const isSignupClaim =
+      parts.length === 2 && parts[0] === 'analytics' && parts[1] === 'signup-claim';
     const supported =
       (isDraft && (method === 'GET' || method === 'PUT')) ||
       (isSavedRobotCollection && method === 'GET') ||
@@ -612,7 +653,8 @@ export const handleRequest = async (
       (isAttemptDecisions && method === 'GET') ||
       (isPresentationComplete && method === 'POST') ||
       (isAnimationPreference && (method === 'GET' || method === 'PUT')) ||
-      (isQuota && method === 'GET');
+      (isQuota && method === 'GET') ||
+      (isSignupClaim && method === 'POST');
     if (!supported) {
       return respond(event, 404, 'not_found', {
         code: 'not_found',
@@ -630,6 +672,30 @@ export const handleRequest = async (
     }
     const config = configFrom(dependencies);
     const identity = await verifyIdentity(event, { ...config, fetch: dependencies.fetch });
+    if (isSignupClaim) {
+      const startedAt = signupClaimInput(requestBody(event));
+      let eligible = false;
+      try {
+        const markerStore =
+          dependencies.signupMarkerStore ??
+          createDynamoSignupMarkerStore(
+            dependencies.dynamoClient === undefined ? {} : { client: dependencies.dynamoClient },
+          );
+        if (identity.userPoolId) {
+          eligible = await markerStore.claim(
+            identity.sub,
+            startedAt,
+            dependencies.now?.() ?? Date.now(),
+            { userPoolId: identity.userPoolId, clientId: identity.clientId },
+          );
+        }
+      } catch {
+        // Signup measurement is non-critical; bounded storage failures leave
+        // the authenticated game request successful but ineligible.
+        logLambdaRecord('error', { component: 'signup-claim', code: 'dependency_error' });
+      }
+      return respond(event, 200, 'ok', { eligible });
+    }
     if (isSavedRobotCollection || isSavedRobotItem) {
       const savedRobotStore =
         dependencies.savedRobotStore ??
