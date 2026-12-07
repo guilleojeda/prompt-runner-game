@@ -101,7 +101,20 @@
 
           <section aria-labelledby="medicion-title">
             <h2 id="medicion-title">Medición y contacto</h2>
-            <p>No usamos herramientas de analítica ni cookies de marketing.</p>
+            <p>
+              En producción usamos Google Analytics 4 para medir de forma agregada las visitas a la
+              portada, el juego y esta política, el idioma visible, la procedencia de campaña y el
+              clic en el enlace público de Guille Ojeda. La medición no usa tu email, tu cuenta, un
+              identificador de usuario de la aplicación, tus instrucciones ni tus partidas.
+            </p>
+            <p>
+              No activamos Google Signals, publicidad personalizada ni funciones de anuncios. Las
+              cookies de medición quedan limitadas a este dominio y los datos de campañas y
+              referencias se filtran antes de enviarse; nunca se envían códigos o datos de retorno
+              de acceso. No se carga esta medición en localhost, previsualizaciones, el monitor
+              privado ni las páginas administradas de Cognito. Si la medición falla o está
+              bloqueada, podés seguir ingresando y jugando normalmente.
+            </p>
             <p>
               Si tenés una consulta sobre privacidad, escribinos a
               <a class="text-link-inline" href="mailto:contacto@guilleojeda.com"
@@ -123,12 +136,13 @@
 
       <footer class="site-footer">
         <a class="footer-brand" href="/">Robot Runner: A puro prompt</a>
-        <span>Guille Ojeda</span>
+        <a href="https://guilleojeda.com/" referrerpolicy="origin">Guille Ojeda</a>
         <div class="footer-links">
           <a href="/">Volver al inicio</a>
           <a href="mailto:contacto@guilleojeda.com">Contacto</a>
         </div>
       </footer>
     </div>
+    <script type="module" src="/src/analytics-entry.ts"></script>
   </body>
 </html>
