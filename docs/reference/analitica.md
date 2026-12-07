@@ -17,6 +17,8 @@ La web usa la etiqueta de Google únicamente en las páginas públicas del juego
 
 La web envía una vista explícita por documento público. En el destino de Google Analytics se configuró `send_page_view=false`, el dominio de cookies `robotrunner.guilleojeda.com`, el prefijo `rr` y `SameSite=Lax;Secure`. Conservar estos valores al editar el destino. Durante la primera media hora de la integración, el 7 de diciembre de 2026 entre las 11:27 y las 12:00 de Córdoba, la inicialización del destino podía sumar una segunda vista por página. El primer día de cobertura es parcial.
 
+La portada, el juego y la política de privacidad están en español. En `page_view`, `click` y `sign_up` la web lee el atributo `lang` del documento y envía `es`, `en` o `unknown`. Google genera `user_engagement` por su cuenta y toma el valor compartido `content_language=es` del destino. Revisar ese valor antes de publicar contenido público en otro idioma. Los eventos de la web conservan su valor explícito. La configuración se comprobó con documentos locales en español, inglés y un idioma desconocido.
+
 ## Altas verificadas
 
 El evento clave `sign_up` se envía desde el juego después de una nueva verificación de email. Cognito registra la verificación y el navegador debe volver con el mismo cliente y sesión anónimos de GA4, dentro de la ventana de atribución. El servidor concede un solo intento de envío mediante una escritura condicional. Un reintento de Cognito conserva el marcador original. La API recibe la hora de inicio del flujo y la sesión autenticada del juego. Los identificadores anónimos de GA permanecen en el navegador.
